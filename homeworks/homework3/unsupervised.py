@@ -155,7 +155,7 @@ def kmeans_plus_plus(X, n_clusters, rng):
         if D2.sum()==0:
             centers[i] = X[rng.integers(n)]
         else:
-            centers[i] = rng.choice(n, p=D2/D2.sum())
+            centers[i] = X[rng.choice(n, p=D2/D2.sum())]
         D2 = np.minimum(D2,np.sum((X-centers[i])**2,axis=1)) 
     return centers
 
@@ -346,9 +346,11 @@ def flip_signs(components):
         np.ndarray of shape (k, d), a new array: every row has its largest absolute entry > 0.
     """
     # YOUR CODE HERE
-    raise NotImplementedError
-
-
+    positions = np.argmax(np.abs(components),axis=1)
+    signs = np.sign(components[np.arange(components.shape[0]),positions])
+    signs = signs[:,np.newaxis]
+    components = components * signs
+    return components
 # ---------------------------------------------------------------- 5. power iteration (part, 2 points)
 
 
@@ -373,7 +375,21 @@ def power_iteration(A, n_iter, tol, rng):
     Use only products of A with vectors here: no np.linalg.eig, eigh or svd.
     """
     # YOUR CODE HERE
-    raise NotImplementedError
+    d = A.shape[0]
+    v = rng.normal(size=d)
+    v = v / np.linalg.norm(v)
+    for i in range(n_iter):
+        w = A@v
+        norm_w = np.linalg.norm(w)
+        if norm_w == 0:
+            break
+        w = w / norm_w
+        if np.linalg.norm(w-v) <tol:
+            v = w 
+            break
+        v = w
+    eigenvalue = float(v@A@v)
+    return eigenvalue,v
 
 
 # ---------------------------------------------------------------- PCA
@@ -452,7 +468,14 @@ class PCA(TransformerMixin, BaseEstimator):
             n_components: int, the number of components k.
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        U, S, Vt = np.linalg.svd(X_centered, full_matrices=False)
+        n = X_centered.shape[0]
+        all_variances = S ** 2 / (n - 1)          
+        total_variance = all_variances.sum()       
+        self.components_ = flip_signs(Vt[:n_components])    
+        self.explained_variance_ = all_variances[:n_components]
+        self.explained_variance_ratio_ = self.explained_variance_ / total_variance
+        self.singular_values_ = S[:n_components]
 
     def _fit_power(self, X_centered, n_components):
         """The same attributes as _fit_svd, found with power iteration and deflation.
@@ -470,8 +493,22 @@ class PCA(TransformerMixin, BaseEstimator):
             n_components: int, the number of components k.
         """
         # YOUR CODE HERE
-        raise NotImplementedError
-
+        n = X_centered.shape[0]
+        C = X_centered.T @ X_centered/(n-1)
+        total = np.trace(C)
+        rng = np.random.default_rng(self.random_state)
+        eigenvalues, eigenvectors = [], []
+        for _ in range(n_components):
+            lam,v = power_iteration(C, self.n_iter,self.tol,rng)
+            eigenvalues.append(lam)
+            eigenvectors.append(v)
+            C = C - lam*np.outer(v,v)
+        eigenvalues = np.array(eigenvalues)
+        self.components_ = flip_signs(np.array(eigenvectors))
+        self.explained_variance_ = eigenvalues
+        self.explained_variance_ratio_ = eigenvalues / total
+        self.singular_values_ = np.sqrt(np.maximum(eigenvalues, 0) * (n - 1))  
+            
     def transform(self, X):
         """The coordinates of the rows of X along the components.
 
@@ -483,8 +520,7 @@ class PCA(TransformerMixin, BaseEstimator):
         """
         X = self._check_fitted_input(X, self.mean_.shape[0])
         # YOUR CODE HERE
-        raise NotImplementedError
-
+        return (X-self.mean_) @ self.components_.T
     def inverse_transform(self, Z):
         """Rows back in the original space from their coordinates.
 
@@ -498,7 +534,7 @@ class PCA(TransformerMixin, BaseEstimator):
         """
         Z = self._check_fitted_input(Z, self.n_components_)
         # YOUR CODE HERE
-        raise NotImplementedError
+        return Z @ self.components_ + self.mean_
 
     def _check_fitted_input(self, X, n_columns):
         if getattr(self, "components_", None) is None:
